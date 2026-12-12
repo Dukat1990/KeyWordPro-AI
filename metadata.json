@@ -1,5 +1,6 @@
 {
   "name": "KeywordPro AI",
   "description": "An advanced semantic core builder for contextual advertising. Features AI-powered keyword expansion, smart filtering, and multi-project management.",
-  "requestFramePermissions": []
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

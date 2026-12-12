@@ -5,14 +5,77 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>KeywordPro AI - Сбор семантического ядра</title>
+    <script>
+      // Fix for browser extensions attempting to assign window.fetch when it has only a getter
+      (function() {
+        try {
+          var _fetch = window.fetch;
+          Object.defineProperty(window, 'fetch', {
+            configurable: true,
+            enumerable: true,
+            get: function() { return _fetch; },
+            set: function(fn) { _fetch = fn; }
+          });
+        } catch (e) {}
+
+        window.addEventListener('error', function(event) {
+          if (
+            event.filename &&
+            (event.filename.indexOf('chrome-extension:') !== -1 ||
+             event.filename.indexOf('moz-extension:') !== -1 ||
+             event.filename.indexOf('-extension://') !== -1)
+          ) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            return true;
+          }
+        }, true);
+      })();
+    </script>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <style>
         body { font-family: 'Inter', sans-serif; }
-        ::-webkit-scrollbar { width: 6px; }
-        ::-webkit-scrollbar-track { background: #f1f1f1; }
-        ::-webkit-scrollbar-thumb { background: #ccc; border-radius: 10px; }
-        ::-webkit-scrollbar-thumb:hover { background: #999; }
+        ::-webkit-scrollbar { width: 8px; height: 12px; }
+        ::-webkit-scrollbar-track { background: #f1f5f9; border-radius: 6px; }
+        ::-webkit-scrollbar-thumb { background: #94a3b8; border-radius: 10px; border: 2px solid #f1f5f9; }
+        ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+        * { scrollbar-width: thin; scrollbar-color: #94a3b8 #f1f5f9; }
+        
+        /* Custom horizontal range slider */
+        input[type=range].horizontal-table-slider {
+          -webkit-appearance: none;
+          appearance: none;
+          background: #e2e8f0;
+          border-radius: 9999px;
+          height: 8px;
+          outline: none;
+        }
+        input[type=range].horizontal-table-slider::-webkit-slider-thumb {
+          -webkit-appearance: none;
+          appearance: none;
+          width: 24px;
+          height: 24px;
+          border-radius: 50%;
+          background: #2563eb;
+          cursor: pointer;
+          border: 2px solid #ffffff;
+          box-shadow: 0 2px 6px rgba(37, 99, 235, 0.4);
+          transition: transform 0.1s ease, background-color 0.1s ease;
+        }
+        input[type=range].horizontal-table-slider::-webkit-slider-thumb:hover {
+          background: #1d4ed8;
+          transform: scale(1.15);
+        }
+        input[type=range].horizontal-table-slider::-moz-range-thumb {
+          width: 24px;
+          height: 24px;
+          border-radius: 50%;
+          background: #2563eb;
+          cursor: pointer;
+          border: 2px solid #ffffff;
+          box-shadow: 0 2px 6px rgba(37, 99, 235, 0.4);
+        }
     </style>
 <script type="importmap">
 {

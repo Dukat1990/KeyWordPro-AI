@@ -152,3 +152,21 @@ export const smartFilterKeywords = async (keywords: string[], theme: string) => 
     return [];
   }
 };
+
+export const fetchSerpPreview = async (query: string, theme?: string): Promise<import('./types').SerpPreviewResult | null> => {
+  try {
+    const res = await fetch('/api/gemini/serp-preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, theme })
+    });
+    if (!res.ok) {
+      throw new Error(`SERP preview error: ${res.statusText}`);
+    }
+    return await res.json();
+  } catch (err) {
+    console.warn('Failed to fetch SERP preview:', err);
+    return null;
+  }
+};
+
