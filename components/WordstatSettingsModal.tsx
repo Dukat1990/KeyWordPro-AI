@@ -123,8 +123,19 @@ export const WordstatSettingsModal: React.FC<WordstatSettingsModalProps> = ({
   };
 
   const handleUpdateRow = (id: string, patch: Partial<WordstatAccount>) => {
-    setDraftAccounts((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
-    if (patch.apiKey !== undefined || patch.folderId !== undefined) {
+    const credentialsChanged = patch.apiKey !== undefined || patch.folderId !== undefined;
+    setDraftAccounts((prev) =>
+      prev.map((a) =>
+        a.id === id
+          ? {
+              ...a,
+              ...patch,
+              ...(credentialsChanged ? { lastError: undefined, lastErrorAt: undefined } : {}),
+            }
+          : a
+      )
+    );
+    if (credentialsChanged) {
       setTestResults((prev) => {
         if (!prev[id]) return prev;
         const next = { ...prev };
@@ -176,6 +187,8 @@ export const WordstatSettingsModal: React.FC<WordstatSettingsModalProps> = ({
         folderId: account.folderId.trim(),
         hourlyLimitEnabled: Boolean(account.hourlyLimitEnabled),
         hourlyLimit: normalizeHourlyLimit(account.hourlyLimit),
+        ...(account.lastError ? { lastError: account.lastError } : {}),
+        ...(account.lastErrorAt ? { lastErrorAt: account.lastErrorAt } : {}),
         deletedAt: Date.now(),
       };
       setDraftDeletedAccounts((prev) => [deletedEntry, ...prev]);
@@ -220,6 +233,8 @@ export const WordstatSettingsModal: React.FC<WordstatSettingsModalProps> = ({
       enabled: deletedAcc.enabled,
       hourlyLimitEnabled: Boolean(deletedAcc.hourlyLimitEnabled),
       hourlyLimit: normalizeHourlyLimit(deletedAcc.hourlyLimit),
+      ...(deletedAcc.lastError ? { lastError: deletedAcc.lastError } : {}),
+      ...(deletedAcc.lastErrorAt ? { lastErrorAt: deletedAcc.lastErrorAt } : {}),
     };
 
     setDraftAccounts((prev) => {
@@ -257,6 +272,7 @@ export const WordstatSettingsModal: React.FC<WordstatSettingsModalProps> = ({
       const res = await testWordstatConnection({ apiKey: cleanApiKey, folderId: cleanFolderId });
       setTestResults((prev) => ({ ...prev, [account.id]: res }));
       if (res.success) {
+        handleUpdateRow(account.id, { lastError: undefined, lastErrorAt: undefined });
         showToast(`${account.name || 'Аккаунт'}: соединение успешно!`, 'success');
       } else {
         showToast(`${account.name || 'Аккаунт'}: ${res.message}`, 'error');
@@ -297,6 +313,8 @@ export const WordstatSettingsModal: React.FC<WordstatSettingsModalProps> = ({
         enabled: row.enabled,
         hourlyLimitEnabled: Boolean(row.hourlyLimitEnabled),
         hourlyLimit: normalizeHourlyLimit(limitInputs[row.id] ?? row.hourlyLimit),
+        ...(row.lastError ? { lastError: row.lastError } : {}),
+        ...(row.lastErrorAt ? { lastErrorAt: row.lastErrorAt } : {}),
       });
     }
 
@@ -408,7 +426,7 @@ export const WordstatSettingsModal: React.FC<WordstatSettingsModalProps> = ({
               {/* Status Banner */}
               {savedActiveCount > 0 ? (
                 <div className="px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-emerald-800">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <CheckCircle2 size={16} className="text-emerald-600 shrink-0" />
                     <span className="text-xs font-bold tabular-nums">
                       Активно ключей: {savedActiveCount} из {savedConfiguredCount} · Доступно сейчас:{' '}
@@ -416,6 +434,14 @@ export const WordstatSettingsModal: React.FC<WordstatSettingsModalProps> = ({
                         ? '∞ (безлимитные)'
                         : `${savedCapacity.finiteSum.toLocaleString()} запр.`}
                     </span>
+                    {accounts.some((a) => Boolean(a.lastError)) && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-100 text-red-700 border border-red-200 text-[10px] font-bold">
+                        <AlertCircle size={11} className="shrink-0" />
+                        <span>
+                          Сбой API: {accounts.filter((a) => Boolean(a.lastError)).length}
+                        </span>
+                      </span>
+                    )}
                   </div>
                   <span className="text-[11px] text-emerald-700 font-medium tabular-nums">
                     Сброс счётчиков в {nextReset.resetTimeLabel}
@@ -480,14 +506,16 @@ export const WordstatSettingsModal: React.FC<WordstatSettingsModalProps> = ({
                     <div
                       key={acc.id}
                       className={`p-3.5 rounded-xl border transition-all ${
-                        acc.enabled
-                          ? 'bg-white border-slate-200 shadow-2xs'
-                          : 'bg-slate-50/70 border-slate-200/70 opacity-65'
+                        !acc.enabled
+                          ? 'bg-slate-50/70 border-slate-200/70 opacity-65'
+                          : acc.lastError
+                          ? 'bg-red-50/15 border-red-300 shadow-2xs'
+                          : 'bg-white border-slate-200 shadow-2xs'
                       }`}
                     >
                       {/* Top row: Checkbox + Index + Name + Badges + Actions */}
                       <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
-                        <div className="flex items-center gap-2.5 flex-1 min-w-[200px]">
+                        <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[200px]">
                           <label
                             className="inline-flex items-center gap-2 cursor-pointer select-none"
                             title={acc.enabled ? 'Включён для парсинга' : 'Отключён (не участвует в парсинге)'}
@@ -520,6 +548,16 @@ export const WordstatSettingsModal: React.FC<WordstatSettingsModalProps> = ({
                           {acc.enabled && isExhaustedThisHour && (
                             <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-200 text-[10px] font-bold">
                               Квота до {nextReset.resetTimeLabel}
+                            </span>
+                          )}
+
+                          {acc.lastError && (
+                            <span
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-red-100 text-red-700 border border-red-200 text-[10px] font-bold"
+                              title={acc.lastError}
+                            >
+                              <AlertCircle size={11} className="shrink-0" />
+                              <span>Сбой API</span>
                             </span>
                           )}
                         </div>
@@ -658,6 +696,30 @@ export const WordstatSettingsModal: React.FC<WordstatSettingsModalProps> = ({
                           </div>
                         );
                       })()}
+
+                      {/* Persisted API failure alert */}
+                      {acc.lastError && !testRes && (
+                        <div className="mt-2 px-3 py-1.5 rounded-lg text-[11px] flex items-center justify-between gap-2 bg-red-50 text-red-800 border border-red-200">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <AlertCircle size={13} className="text-red-600 shrink-0" />
+                            <span className="font-medium truncate" title={acc.lastError}>
+                              Сбой при парсинге
+                              {acc.lastErrorAt ? ` (${formatDeletedDate(acc.lastErrorAt)})` : ''}:{' '}
+                              {acc.lastError}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleUpdateRow(acc.id, { lastError: undefined, lastErrorAt: undefined })
+                            }
+                            className="text-[10px] font-bold text-red-700 hover:text-red-900 underline shrink-0 cursor-pointer"
+                            title="Снять пометку о сбое"
+                          >
+                            Сбросить
+                          </button>
+                        </div>
+                      )}
 
                       {/* Per-row test feedback */}
                       {testRes && (

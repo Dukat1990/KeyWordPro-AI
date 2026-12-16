@@ -11,6 +11,8 @@ export interface WordstatAccount extends WordstatConfig {
   enabled: boolean;
   hourlyLimitEnabled?: boolean;
   hourlyLimit?: number;
+  lastError?: string;
+  lastErrorAt?: number;
 }
 
 export interface WordstatDeletedAccount extends WordstatAccount {
@@ -122,6 +124,14 @@ export function getSavedWordstatAccounts(): WordstatAccount[] {
           enabled: typeof item?.enabled === 'boolean' ? item.enabled : true,
           hourlyLimitEnabled: typeof item?.hourlyLimitEnabled === 'boolean' ? item.hourlyLimitEnabled : false,
           hourlyLimit: normalizeHourlyLimit(item?.hourlyLimit),
+          ...(typeof item?.lastError === 'string' && item.lastError.trim()
+            ? { lastError: item.lastError.trim() }
+            : {}),
+          ...(typeof item?.lastErrorAt === 'number' &&
+          Number.isFinite(item.lastErrorAt) &&
+          item.lastErrorAt > 0
+            ? { lastErrorAt: item.lastErrorAt }
+            : {}),
         }));
       }
       return [];
@@ -160,6 +170,14 @@ export function saveWordstatAccounts(accounts: WordstatAccount[]): void {
       enabled: Boolean(acc.enabled),
       hourlyLimitEnabled: Boolean(acc.hourlyLimitEnabled),
       hourlyLimit: normalizeHourlyLimit(acc.hourlyLimit),
+      ...(typeof acc.lastError === 'string' && acc.lastError.trim()
+        ? { lastError: acc.lastError.trim() }
+        : {}),
+      ...(typeof acc.lastErrorAt === 'number' &&
+      Number.isFinite(acc.lastErrorAt) &&
+      acc.lastErrorAt > 0
+        ? { lastErrorAt: acc.lastErrorAt }
+        : {}),
     }));
     localStorage.setItem(STORAGE_KEY_ACCOUNTS, JSON.stringify(normalized));
     localStorage.removeItem(STORAGE_KEY_API_KEY);
@@ -183,6 +201,14 @@ export function getSavedDeletedWordstatAccounts(): WordstatDeletedAccount[] {
       enabled: typeof item?.enabled === 'boolean' ? item.enabled : true,
       hourlyLimitEnabled: typeof item?.hourlyLimitEnabled === 'boolean' ? item.hourlyLimitEnabled : false,
       hourlyLimit: normalizeHourlyLimit(item?.hourlyLimit),
+      ...(typeof item?.lastError === 'string' && item.lastError.trim()
+        ? { lastError: item.lastError.trim() }
+        : {}),
+      ...(typeof item?.lastErrorAt === 'number' &&
+      Number.isFinite(item.lastErrorAt) &&
+      item.lastErrorAt > 0
+        ? { lastErrorAt: item.lastErrorAt }
+        : {}),
       deletedAt: typeof item?.deletedAt === 'number' ? item.deletedAt : Date.now(),
     }));
   } catch {
@@ -200,6 +226,14 @@ export function saveDeletedWordstatAccounts(accounts: WordstatDeletedAccount[]):
       enabled: Boolean(acc.enabled),
       hourlyLimitEnabled: Boolean(acc.hourlyLimitEnabled),
       hourlyLimit: normalizeHourlyLimit(acc.hourlyLimit),
+      ...(typeof acc.lastError === 'string' && acc.lastError.trim()
+        ? { lastError: acc.lastError.trim() }
+        : {}),
+      ...(typeof acc.lastErrorAt === 'number' &&
+      Number.isFinite(acc.lastErrorAt) &&
+      acc.lastErrorAt > 0
+        ? { lastErrorAt: acc.lastErrorAt }
+        : {}),
       deletedAt: typeof acc.deletedAt === 'number' ? acc.deletedAt : Date.now(),
     }));
     localStorage.setItem(STORAGE_KEY_DELETED_ACCOUNTS, JSON.stringify(normalized));

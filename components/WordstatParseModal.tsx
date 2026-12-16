@@ -279,7 +279,7 @@ export const WordstatParseModal: React.FC<WordstatParseModalProps> = ({
                     }`}
                   >
                     {/* 1. Account active toggle + Name */}
-                    <label className="flex items-center gap-2.5 min-w-0 cursor-pointer select-none">
+                    <label className="flex items-center gap-2 min-w-0 cursor-pointer select-none">
                       <input
                         type="checkbox"
                         checked={acc.enabled}
@@ -295,6 +295,15 @@ export const WordstatParseModal: React.FC<WordstatParseModalProps> = ({
                       >
                         {acc.name}
                       </span>
+                      {acc.lastError && (
+                        <span
+                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-100 text-red-700 border border-red-200 text-[10px] font-bold shrink-0"
+                          title={acc.lastError}
+                        >
+                          <AlertCircle size={10} className="shrink-0" />
+                          <span>Сбой API</span>
+                        </span>
+                      )}
                     </label>
 
                     {/* 2. Per-account hourly limit checkbox + number */}
@@ -386,6 +395,16 @@ export const WordstatParseModal: React.FC<WordstatParseModalProps> = ({
                 На всех включённых аккаунтах лимит запросов на этот час исчерпан (сброс в{' '}
                 <strong>{nextReset.resetTimeLabel}</strong>). Увеличьте лимит, снимите ограничение или
                 включите другой аккаунт.
+              </span>
+            </div>
+          )}
+
+          {activeAccounts.some((acc) => Boolean(acc.lastError)) && (
+            <div className="px-4 py-3 rounded-xl bg-red-50/70 border border-red-200 text-xs text-red-900 flex items-start gap-2">
+              <AlertCircle size={15} className="text-red-600 shrink-0 mt-0.5" />
+              <span>
+                На некоторых аккаунтах ранее был зафиксирован сбой API — сначала будут использованы
+                исправные ключи, а проблемные при повторном сбое автоматически пропустятся.
               </span>
             </div>
           )}

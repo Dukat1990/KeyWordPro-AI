@@ -2231,7 +2231,12 @@ export default function App() {
     if (!currentProject) return;
     setIsWordstatParseModalOpen(false);
 
-    const accountsPool = getActiveWordstatAccounts(wordstatAccounts);
+    const rawActivePool = getActiveWordstatAccounts(wordstatAccounts);
+    const accountsPool = [
+      ...rawActivePool.filter(acc => !acc.lastError),
+      ...rawActivePool.filter(acc => Boolean(acc.lastError)),
+    ].map(acc => ({ ...acc }));
+
     if (accountsPool.length === 0) {
       showToast('Нет активных Wordstat API ключей. Включите хотя бы один аккаунт.', 'error');
       setIsWordstatParseModalOpen(true);
@@ -2261,6 +2266,8 @@ export default function App() {
 
     let liveUsage = getSavedWordstatHourlyUsage();
     let currentHourKey = getLocalHourKey();
+    const failedAccountIds = new Set<string>();
+    const failedAccountDetails = new Map<string, { name: string; error: string }>();
 
     const refreshHourIfNeeded = () => {
       const now = new Date();
@@ -2287,15 +2294,79 @@ export default function App() {
       for (let offset = 0; offset < accountsPool.length; offset++) {
         const candidateIdx = (startIdx + offset) % accountsPool.length;
         const candidate = accountsPool[candidateIdx];
-        if (getRemainingForAccount(candidate, now) > 0) {
+        if (!failedAccountIds.has(candidate.id) && getRemainingForAccount(candidate, now) > 0) {
           return candidateIdx;
         }
       }
       return -1;
     };
 
+    const buildNoAccountsHaltedReport = (
+      now: Date,
+      lastAccName: string,
+      phraseIdx: number,
+      originalPhraseText: string,
+      stepLabel: string,
+      lastErrMsg?: string
+    ): WordstatHaltedReport => {
+      const hasFailed = failedAccountIds.size > 0;
+      const hasQuotaExhausted = accountsPool.some(acc => !failedAccountIds.has(acc.id));
+      const nextReset = getNextHourResetInfo(now);
+
+      if (hasFailed && !hasQuotaExhausted) {
+        const errorEntries = Array.from(failedAccountDetails.values());
+        const summaryMsg =
+          errorEntries.length === 1
+            ? errorEntries[0].error
+            : `Сбой API на всех активных аккаунтах (${failedAccountIds.size} шт.). Последняя ошибка: ${lastErrMsg || errorEntries[errorEntries.length - 1]?.error || 'Сбой API'}`;
+        return {
+          reason: 'error',
+          title: 'Сбор остановлен: сбой API на всех ключах',
+          message: `${summaryMsg} Проблемные ключи отмечены в списке настроек API.`,
+          accountName:
+            failedAccountIds.size > 1
+              ? `Все активные (${accountsPool.length})`
+              : lastAccName,
+          stoppedPhraseIndex: phraseIdx,
+          totalPhrases: targetList.length,
+          stoppedPhraseText: originalPhraseText,
+          stoppedStep: stepLabel,
+          processedCount,
+        };
+      }
+
+      if (hasFailed && hasQuotaExhausted) {
+        return {
+          reason: 'quota_exhausted',
+          title: 'Нет доступных API-ключей для продолжения',
+          message: `Часть ключей (${accountsPool.length - failedAccountIds.size} шт.) исчерпала часовую квоту, а на остальных (${failedAccountIds.size} шт.) произошёл сбой API.${lastErrMsg ? ` Последний сбой: ${lastErrMsg}` : ''}`,
+          accountName: lastAccName || 'Все аккаунты',
+          stoppedPhraseIndex: phraseIdx,
+          totalPhrases: targetList.length,
+          stoppedPhraseText: originalPhraseText,
+          stoppedStep: stepLabel,
+          processedCount,
+          nextResetLabel: `${nextReset.resetTimeLabel} (через ${nextReset.minutesLeft} мин.)`,
+        };
+      }
+
+      return {
+        reason: 'quota_exhausted',
+        title: 'Закончились лимиты на всех API-ключах',
+        message: `Все активные ключи (${accountsPool.length} шт.) исчерпали лимит запросов на этот час.`,
+        accountName: lastAccName || 'Все аккаунты',
+        stoppedPhraseIndex: phraseIdx,
+        totalPhrases: targetList.length,
+        stoppedPhraseText: originalPhraseText,
+        stoppedStep: stepLabel,
+        processedCount,
+        nextResetLabel: `${nextReset.resetTimeLabel} (через ${nextReset.minutesLeft} мин.)`,
+      };
+    };
+
     const initialNow = new Date();
     setWordstatHourlyUsage(liveUsage);
+    let processedCount = 0;
     let currentAccIdx = findNextAvailableIdx(0, initialNow);
     if (currentAccIdx === -1) {
       const nextReset = getNextHourResetInfo(initialNow);
@@ -2342,7 +2413,6 @@ export default function App() {
     });
     setIsCollectingFrequencies(true);
 
-    let processedCount = 0;
     let haltedReportResult: WordstatHaltedReport | null = null;
 
     const executeWithKeyRotation = async (
@@ -2358,26 +2428,20 @@ export default function App() {
         const availIdx = findNextAvailableIdx(currentAccIdx, now);
 
         if (availIdx === -1) {
-          const nextReset = getNextHourResetInfo(now);
           return {
             ok: false,
             totalCount: 0,
-            halted: {
-              reason: 'quota_exhausted',
-              title: 'Закончились лимиты на всех API-ключах',
-              message: `Все активные ключи (${accountsPool.length} шт.) исчерпали лимит запросов на этот час.`,
-              accountName: prevAcc?.name || 'Все аккаунты',
-              stoppedPhraseIndex: phraseIdx,
-              totalPhrases: targetList.length,
-              stoppedPhraseText: originalPhraseText,
-              stoppedStep: stepLabel,
-              processedCount,
-              nextResetLabel: `${nextReset.resetTimeLabel} (через ${nextReset.minutesLeft} мин.)`,
-            },
+            halted: buildNoAccountsHaltedReport(
+              now,
+              prevAcc?.name || 'Все аккаунты',
+              phraseIdx,
+              originalPhraseText,
+              stepLabel
+            ),
           };
         }
 
-        if (availIdx !== currentAccIdx && prevAcc) {
+        if (availIdx !== currentAccIdx && prevAcc && !failedAccountIds.has(prevAcc.id)) {
           const nextAcc = accountsPool[availIdx];
           showToast(
             `Лимит ключа «${prevAcc.name}» исчерпан — переключено на «${nextAcc.name}»`,
@@ -2407,6 +2471,21 @@ export default function App() {
           liveUsage = incrementWordstatAccountUsage(activeAcc.id, 1, afterNow);
           currentHourKey = getLocalHourKey(afterNow);
           setWordstatHourlyUsage(liveUsage);
+
+          if (activeAcc.lastError) {
+            activeAcc.lastError = undefined;
+            activeAcc.lastErrorAt = undefined;
+            setWordstatAccounts(prev => {
+              const next = prev.map(acc =>
+                acc.id === activeAcc.id
+                  ? { ...acc, lastError: undefined, lastErrorAt: undefined }
+                  : acc
+              );
+              saveWordstatAccounts(next);
+              return next;
+            });
+          }
+
           return { ok: true, totalCount: res.totalCount };
         } catch (err: any) {
           if (stopCollectingRef.current) {
@@ -2438,22 +2517,16 @@ export default function App() {
               continue;
             }
 
-            const nextReset = getNextHourResetInfo(errNow);
             return {
               ok: false,
               totalCount: 0,
-              halted: {
-                reason: 'quota_exhausted',
-                title: 'Закончились лимиты на всех API-ключах',
-                message: `Все активные ключи (${accountsPool.length} шт.) исчерпали лимит запросов на этот час.`,
-                accountName: activeAcc.name,
-                stoppedPhraseIndex: phraseIdx,
-                totalPhrases: targetList.length,
-                stoppedPhraseText: originalPhraseText,
-                stoppedStep: stepLabel,
-                processedCount,
-                nextResetLabel: `${nextReset.resetTimeLabel} (через ${nextReset.minutesLeft} мин.)`,
-              },
+              halted: buildNoAccountsHaltedReport(
+                errNow,
+                activeAcc.name,
+                phraseIdx,
+                originalPhraseText,
+                stepLabel
+              ),
             };
           }
 
@@ -2462,20 +2535,53 @@ export default function App() {
               ? 'Неверный API-ключ или нет прав доступа к каталогу (401).'
               : err?.message || 'Неизвестный сбой при обращении к Wordstat API.';
 
+          const errNow = new Date();
+          const errAt = errNow.getTime();
+          failedAccountIds.add(activeAcc.id);
+          failedAccountDetails.set(activeAcc.id, { name: activeAcc.name, error: errMessage });
+          activeAcc.lastError = errMessage;
+          activeAcc.lastErrorAt = errAt;
+
+          setWordstatAccounts(prev => {
+            const next = prev.map(acc =>
+              acc.id === activeAcc.id
+                ? { ...acc, lastError: errMessage, lastErrorAt: errAt }
+                : acc
+            );
+            saveWordstatAccounts(next);
+            return next;
+          });
+
+          const nextIdx = findNextAvailableIdx((availIdx + 1) % accountsPool.length, errNow);
+
+          if (nextIdx !== -1) {
+            const nextAcc = accountsPool[nextIdx];
+            currentAccIdx = nextIdx;
+            showToast(
+              `Сбой API на «${activeAcc.name}» — переключено на «${nextAcc.name}»`,
+              'info'
+            );
+            setFrequencyProgress(prev => ({
+              ...prev,
+              step: `Сбой «${activeAcc.name}», переход на «${nextAcc.name}»...`,
+              activeAccountName: nextAcc.name,
+              activeAccountPosition: `${nextIdx + 1} / ${accountsPool.length}`,
+              activeAccountQuotaLabel: formatQuotaLabel(nextAcc, errNow),
+            }));
+            continue;
+          }
+
           return {
             ok: false,
             totalCount: 0,
-            halted: {
-              reason: 'error',
-              title: 'Сбор остановлен из-за сбоя API',
-              message: errMessage,
-              accountName: `${activeAcc.name} (${availIdx + 1}/${accountsPool.length})`,
-              stoppedPhraseIndex: phraseIdx,
-              totalPhrases: targetList.length,
-              stoppedPhraseText: originalPhraseText,
-              stoppedStep: stepLabel,
-              processedCount,
-            },
+            halted: buildNoAccountsHaltedReport(
+              errNow,
+              activeAcc.name,
+              phraseIdx,
+              originalPhraseText,
+              stepLabel,
+              errMessage
+            ),
           };
         }
       }
@@ -2507,7 +2613,15 @@ export default function App() {
             break;
           }
           fetchedBroad = res1.totalCount;
-          if (stopCollectingRef.current) break;
+          if (stopCollectingRef.current && isExactEnabled) {
+            updateProject(p => ({
+              ...p,
+              keywords: p.keywords.map(k =>
+                k.id === kw.id ? { ...k, frequency: fetchedBroad } : k
+              ),
+            }));
+            break;
+          }
         }
 
         if (isExactEnabled) {
@@ -2520,11 +2634,18 @@ export default function App() {
             Math.round(((isBoth ? i + 0.5 : i) / targetList.length) * 100)
           );
           if (!res2.ok) {
+            if (isBroadEnabled && fetchedBroad !== undefined) {
+              updateProject(p => ({
+                ...p,
+                keywords: p.keywords.map(k =>
+                  k.id === kw.id ? { ...k, frequency: fetchedBroad } : k
+                ),
+              }));
+            }
             if (res2.halted) haltedReportResult = res2.halted;
             break;
           }
           fetchedExact = res2.totalCount;
-          if (stopCollectingRef.current) break;
         }
 
         updateProject(p => ({
@@ -2539,6 +2660,15 @@ export default function App() {
               : k
           )
         }));
+
+        // Снимаем галочку выделения сразу после того, как по фразе собраны все нужные частотности
+        setSelection(prev => {
+          if (!prev.has(kw.id)) return prev;
+          const next = new Set(prev);
+          next.delete(kw.id);
+          return next;
+        });
+
         processedCount++;
       }
 
